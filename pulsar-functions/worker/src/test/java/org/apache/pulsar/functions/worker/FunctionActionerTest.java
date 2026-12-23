@@ -21,6 +21,7 @@ package org.apache.pulsar.functions.worker;
 import static org.apache.pulsar.common.functions.Utils.FILE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doNothing;
@@ -36,17 +37,20 @@ import static org.testng.Assert.assertEquals;
 import static org.testng.Assert.assertNull;
 import static org.testng.AssertJUnit.fail;
 import java.io.File;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Stream;
 import org.apache.commons.io.FileUtils;
 import org.apache.distributedlog.api.namespace.Namespace;
 import org.apache.pulsar.client.admin.Namespaces;
 import org.apache.pulsar.client.admin.Packages;
 import org.apache.pulsar.client.admin.PulsarAdmin;
+import org.apache.pulsar.client.admin.PulsarAdminException;
 import org.apache.pulsar.client.admin.Topics;
 import org.apache.pulsar.common.functions.MemoryLimit;
 import org.apache.pulsar.common.util.ObjectMapperFactory;
@@ -170,6 +174,38 @@ public class FunctionActionerTest {
             fail();
         } catch (IllegalStateException ex) {
             assertEquals(ex.getMessage(), "StartupException");
+        }
+    }
+
+    @Test
+    public void testFailedDownloadDeletesTemporaryPackageFile() throws Exception {
+        Path downloadDir = Files.createTempDirectory("function-download");
+        try {
+            WorkerConfig workerConfig = new WorkerConfig();
+            workerConfig.setWorkerId("worker-1");
+            workerConfig.setDownloadDirectory(downloadDir.toString());
+
+            Packages packages = mock(Packages.class);
+            doThrow(new PulsarAdminException(new IOException("download failed")))
+                    .when(packages).download(any(), any());
+            PulsarAdmin pulsarAdmin = mock(PulsarAdmin.class);
+            doReturn(packages).when(pulsarAdmin).packages();
+
+            @SuppressWarnings("resource")
+            FunctionActioner actioner = new FunctionActioner(workerConfig, mock(RuntimeFactory.class),
+                    mock(Namespace.class), new ConnectorsManager(workerConfig), new FunctionsManager(workerConfig),
+                    pulsarAdmin, mock(PackageUrlValidator.class));
+            String pkgPathLocation = "function://public/default/test@v1";
+
+            assertThatThrownBy(() -> startFunction(actioner, pkgPathLocation, pkgPathLocation))
+                    .hasMessage("StartupException");
+
+            verify(packages).download(any(), any());
+            try (Stream<Path> paths = Files.walk(downloadDir)) {
+                assertThat(paths.filter(Files::isRegularFile)).isEmpty();
+            }
+        } finally {
+            FileUtils.deleteDirectory(downloadDir.toFile());
         }
     }
 

@@ -285,30 +285,30 @@ public class FunctionActioner {
                 .log("Function package file will be downloaded");
 
         long downloadStartMs = System.currentTimeMillis();
-        if (downloadFromHttp) {
-            if (!packageUrlValidator.isValidPackageUrl(componentType, pkgLocationPath)) {
-                throw new IllegalArgumentException("Package URL " + pkgLocationPath + " is not valid");
-            }
-            FunctionCommon.downloadFromHttpUrl(pkgLocationPath, tempPkgFile);
-        } else if (downloadFromPackageManagementService) {
-            getPulsarAdmin().packages().download(pkgLocationPath, tempPkgFile.getPath());
-        } else {
-            try (FileOutputStream tempPkgFos = new FileOutputStream(tempPkgFile)) {
-                WorkerUtils.downloadFromBookkeeper(
-                        dlogNamespace,
-                        tempPkgFos,
-                        pkgLocationPath);
-            }
-        }
-        log.info().attr("tenant", details.getTenant())
-                .attr("namespace", details.getNamespace())
-                .attr("functionName", details.getName())
-                .attr("pkgFile", tempPkgFile)
-                .attr("sizeBytes", tempPkgFile.length())
-                .attr("durationMs", System.currentTimeMillis() - downloadStartMs)
-                .log("Function package file downloaded");
-
         try {
+            if (downloadFromHttp) {
+                if (!packageUrlValidator.isValidPackageUrl(componentType, pkgLocationPath)) {
+                    throw new IllegalArgumentException("Package URL " + pkgLocationPath + " is not valid");
+                }
+                FunctionCommon.downloadFromHttpUrl(pkgLocationPath, tempPkgFile);
+            } else if (downloadFromPackageManagementService) {
+                getPulsarAdmin().packages().download(pkgLocationPath, tempPkgFile.getPath());
+            } else {
+                try (FileOutputStream tempPkgFos = new FileOutputStream(tempPkgFile)) {
+                    WorkerUtils.downloadFromBookkeeper(
+                            dlogNamespace,
+                            tempPkgFos,
+                            pkgLocationPath);
+                }
+            }
+            log.info().attr("tenant", details.getTenant())
+                    .attr("namespace", details.getNamespace())
+                    .attr("functionName", details.getName())
+                    .attr("pkgFile", tempPkgFile)
+                    .attr("sizeBytes", tempPkgFile.length())
+                    .attr("durationMs", System.currentTimeMillis() - downloadStartMs)
+                    .log("Function package file downloaded");
+
             // create a hardlink, if there are two concurrent createLink operations, one will fail.
             // this ensures one instance will successfully download the package.
             try {

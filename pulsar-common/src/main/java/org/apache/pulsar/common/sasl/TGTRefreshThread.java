@@ -18,6 +18,7 @@
  */
 package org.apache.pulsar.common.sasl;
 
+import java.io.IOException;
 import java.util.Date;
 import java.util.Random;
 import java.util.Set;
@@ -186,9 +187,18 @@ public class TGTRefreshThread extends Thread {
                     try {
                         log.info().attr("cmd", cmd).attr("args", kinitArgs).log("running ticket cache refresh command");
 
-                        ProcessBuilder processBuilder = new ProcessBuilder();
-                        processBuilder.command("bash", "-c", cmd, kinitArgs);
+                        Process process = new ProcessBuilder("bash", "-c", cmd + " " + kinitArgs)
+                                .inheritIO()
+                                .start();
+                        int exitCode = process.waitFor();
+                        if (exitCode != 0) {
+                            throw new IOException("Command exited with code " + exitCode);
+                        }
                         break;
+                    } catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt();
+                        log.warn("Interrupted while renewing TGT, exiting refresh thread");
+                        return;
                     } catch (Exception e) {
                         if (retry > 0) {
                             --retry;
